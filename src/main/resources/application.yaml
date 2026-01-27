@@ -1,0 +1,80 @@
+server:
+   port: 8080
+   servlet:
+      context-path: /identityService
+
+spring:
+   application:
+      name: identityService
+
+   datasource:
+      driverClassName: "com.microsoft.sqlserver.jdbc.SQLServerDriver"
+      url: "jdbc:sqlserver://localhost:1433;databaseName=identity_Service;encrypt=true;trustServerCertificate=true;"
+      username: baoloc131201v32
+      password: 123456
+
+   jpa:
+      show-sql: true
+      properties:
+         hibernate:
+#            format_sql: true
+#            generate_statistics: true
+            dialect: "org.hibernate.dialect.SQLServer2012Dialect"
+      hibernate:
+         ddl-auto: validate
+
+   flyway:
+      enabled: true
+      baseline-on-migrate: true
+      locations: classpath:db/migration
+
+   mail:
+      host: sandbox.smtp.mailtrap.io
+      port: 587
+      username: d783addf2b69cd
+      password: 86733c03aeb957
+      properties:
+         mail:
+            smtp:
+               auth: true
+               starttls:
+                  enable: true
+logging:
+   level:
+      org.springframework.security: DEBUG
+      org.springframework.security.web: DEBUG
+      org.springframework.security.oauth2: DEBUG
+
+#logging:
+#   level:
+#      org.springframework.orm.jpa: debug
+#      org.springframework.transaction: trace
+      # Hibernate 6.x:
+#      org.hibernate.SQL: debug
+#      org.hibernate.orm.jdbc.bind: trace
+#      org.hibernate.orm.jdbc.extract: trace
+#      org.hibernate.engine.jdbc.spi.SqlExceptionHelper: warn
+
+jwt:
+      signerKey: "1TjXchw5FloESb63Kc+DFhTARvpWL4jUGCwfGWxuG5SIf/1y/LgJxHnMqaF6A/ij"
+      valid-duration: 3600 # in second
+      refreshable-duration: 120 # in seconds
+
+app:
+   reset-password:
+      ttl-minutes: 15
+      base-url: http://localhost:8080
+   token-cleanup:
+      interval-ms: 3600000  # Run every hour (in milliseconds)
+
+management:
+   endpoints:
+      web:
+         exposure:
+            include: health,info,metrics
+   endpoint:
+      health:
+         show-details: when-authorized
+   health:
+      db:
+         enabled: true

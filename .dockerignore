@@ -1,0 +1,38 @@
+# Git
+.git
+.gitignore
+
+# IDE
+.idea
+*.iml
+.vscode
+
+# Build artifacts
+target/
+!target/*.jar
+
+# Docker
+Dockerfile
+docker-compose.yaml
+.dockerignore
+
+# SSL certificates (should be mounted, not built in)
+ssl/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Documentation
+*.md
+
+# Temporary files
+*.log
+*.tmp
+tmpclaude-*
+
+# Maven wrapper (we use the base image's Maven)
+.mvn/
+mvnw
+mvnw.cmd
