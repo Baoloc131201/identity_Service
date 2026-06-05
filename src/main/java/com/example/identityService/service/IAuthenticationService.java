@@ -15,6 +15,7 @@ import java.text.ParseException;
 public interface IAuthenticationService {
     AuthenticationResponse authenticate(AuthenticationRequest authenticationRequest);
     String generateToken(User user);
+    String generateRefreshToken(User user, String accessTokenId);
     IntrospectResponse introSpect(IntrospectRequest introspectRequest) throws ParseException, JOSEException;
     LogoutResponse logout(LogoutRequest request);
     AuthenticationResponse refreshToken(RefreshRequest refreshRequest) throws ParseException, JOSEException ;

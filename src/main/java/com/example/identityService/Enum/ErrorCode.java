@@ -22,7 +22,11 @@ public enum ErrorCode {
     ROLE_EXISTED(1015, "Role existed", HttpStatus.BAD_REQUEST),
     INVALID_DOB(1016,"Your age must be at least {min}", HttpStatus.BAD_REQUEST),
     ACCOUNT_LOCKED(1017, "Account was locked", HttpStatus.LOCKED),
-    TOKEN_NOT_EXIST(1018, "Token does not exist", HttpStatus.BAD_REQUEST)
+    TOKEN_NOT_EXIST(1018, "Token does not exist", HttpStatus.BAD_REQUEST),
+    EMAIL_INVALID(1019, "Email is Invalid", HttpStatus.BAD_REQUEST),
+    TOKEN_ALREADY_USED(1020, "Token has already been used", HttpStatus.BAD_REQUEST),
+    TOKEN_EXPIRED(1021, "Token has expired", HttpStatus.BAD_REQUEST),
+    EMAIL_EXISTED(1022, "Email already exists, please use a different email", HttpStatus.BAD_REQUEST)
     ;
 
     ErrorCode(int code, String message, HttpStatusCode httpStatusCode) {

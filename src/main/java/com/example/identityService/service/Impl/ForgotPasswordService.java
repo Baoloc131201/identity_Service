@@ -15,7 +15,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -47,7 +46,6 @@ public class ForgotPasswordService implements IForgotPasswordService {
     @Override
     @Transactional
     public ForgotPasswordResponse processRequestForgotPassword(String email) {
-        try {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
 
@@ -64,23 +62,15 @@ public class ForgotPasswordService implements IForgotPasswordService {
 
         String resetLink = baseUrl + "/reset-password?token=" + newToken;
 
+        try {
             emailService.send(
-                     user.getEmail(),
+                    user.getEmail(),
                     "Password Reset Request",
                     "Click here to reset your password: " + resetLink
             );
-        }
-        catch (MailException e) {
+        } catch (MailException e) {
             log.error("Failed to send password reset email for {}", email, e);
-            throw new RuntimeException("Unable to send reset email");
-
-        } catch (JwtException e) {
-            log.error("Failed to generate reset token for {}", email, e);
-            throw new RuntimeException("Unable to generate reset token");
-
-        } catch (Exception e) {
-            log.error("Unexpected error during password reset request for {}", email, e);
-            throw new RuntimeException("Password reset request failed");
+            throw new AppException(ErrorCode.UNCATEGORIZED_EXCEPTION);
         }
 
         return ForgotPasswordResponse.builder().message("Send email forgot password successfully").build();
@@ -93,10 +83,10 @@ public class ForgotPasswordService implements IForgotPasswordService {
             throw new AppException(ErrorCode.TOKEN_NOT_EXIST);
         }
         if(verifyToken.get().isUsed()){
-            throw new IllegalArgumentException("Token is used");
+            throw new AppException(ErrorCode.TOKEN_ALREADY_USED);
         }
         else if(verifyToken.get().isExpired()){
-            throw new IllegalArgumentException("Token is Expired");
+            throw new AppException(ErrorCode.TOKEN_EXPIRED);
         }
         PasswordResetToken objectReset = verifyToken.get();
         User user = objectReset.getUser();

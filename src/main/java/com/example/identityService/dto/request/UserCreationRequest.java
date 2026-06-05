@@ -25,7 +25,7 @@ public class UserCreationRequest {
 
     private String lastName;
 
-    @Email
+    @Email(message = "EMAIL_INVALID")
     private String email;
 
     @DobConstraint(min=4, message = "INVALID_DOB")
