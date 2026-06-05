@@ -15,6 +15,12 @@ spring:
       username: ${DATABASE_USERNAME}
       password: ${DATABASE_PASSWORD}
 
+   data:
+      redis:
+         host: ${REDIS_HOST:redis}
+         port: ${REDIS_PORT:6379}
+         password: ${REDIS_PASSWORD:}
+
    jpa:
       show-sql: false
       hibernate:
@@ -46,7 +52,7 @@ logging:
 jwt:
    signerKey: ${JWT_SIGNER_KEY}
    valid-duration: ${JWT_VALID_DURATION:3600}
-   refreshable-duration: ${JWT_REFRESHABLE_DURATION:120}
+   refresh-token-duration: ${JWT_REFRESH_TOKEN_DURATION:604800}
 
 app:
    reset-password:

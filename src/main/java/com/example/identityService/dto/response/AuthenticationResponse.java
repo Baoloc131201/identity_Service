@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 @Builder
 public class AuthenticationResponse {
     String token;
+    String refreshToken;
     boolean authenticated;
     private String message;
 }

@@ -9,12 +9,11 @@ import com.example.identityService.dto.request.RefreshRequest;
 import com.example.identityService.dto.response.AuthenticationResponse;
 import com.example.identityService.dto.response.IntrospectResponse;
 import com.example.identityService.dto.response.LogoutResponse;
-import com.example.identityService.entity.InvalidatedToken;
 import com.example.identityService.entity.User;
 import com.example.identityService.exception.AppException;
-import com.example.identityService.repository.InvalidatedTokenRepository;
 import com.example.identityService.repository.UserRepository;
 import com.example.identityService.service.IAuthenticationService;
+import com.example.identityService.service.IBlacklistedTokenService;
 import com.nimbusds.jose.*;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.MACVerifier;
@@ -39,7 +38,7 @@ import java.util.UUID;
 @Slf4j
 public class AuthenticationService implements IAuthenticationService {
     private final UserRepository userRepository;
-    private final InvalidatedTokenRepository invalidatedTokenRepository;
+    private final IBlacklistedTokenService blacklistedTokenService;
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final long LOCK_DURATION_MINUTES = 15;
 
@@ -52,14 +51,14 @@ public class AuthenticationService implements IAuthenticationService {
     protected long VALID_DURATION;
 
     @NonFinal
-    @Value("${jwt.refreshable-duration}")
-    protected long REFRESHABLE_DURATION;
+    @Value("${jwt.refresh-token-duration}")
+    protected long REFRESH_TOKEN_DURATION;
 
     private final PasswordEncoder passwordEncoder;
 
-    public AuthenticationService(UserRepository userRepository, InvalidatedTokenRepository invalidatedTokenRepository, PasswordEncoder passwordEncoder) {
+    public AuthenticationService(UserRepository userRepository, IBlacklistedTokenService blacklistedTokenService, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
-        this.invalidatedTokenRepository = invalidatedTokenRepository;
+        this.blacklistedTokenService = blacklistedTokenService;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -80,8 +79,14 @@ public class AuthenticationService implements IAuthenticationService {
         }
         resetFailedAttempts(user);
         var token = generateToken(user);
+        var accessTokenId = extractJti(token);
+        var refreshToken = generateRefreshToken(user, accessTokenId);
 
-        return AuthenticationResponse.builder().token(token).authenticated(true).build();
+        return AuthenticationResponse.builder()
+                .token(token)
+                .refreshToken(refreshToken)
+                .authenticated(true)
+                .build();
     }
 
     private boolean isAccountLocked(User user) {
@@ -131,13 +136,15 @@ public class AuthenticationService implements IAuthenticationService {
     public String generateToken(User user) {
         JWSHeader header = new JWSHeader(JWSAlgorithm.HS512);
 
+        String accessTokenId = UUID.randomUUID().toString();
+
         JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder()
                 .subject(user.getUserName())
                 .issuer("identityService.com")
                 .issueTime(new Date())
                 .expirationTime(new Date(
                         Instant.now().plus(VALID_DURATION, ChronoUnit.SECONDS).toEpochMilli()))
-                .jwtID(UUID.randomUUID().toString())
+                .jwtID(accessTokenId)
                 .claim("scope", buildScope(user))
                 .build();
 
@@ -150,6 +157,33 @@ public class AuthenticationService implements IAuthenticationService {
             return jwsObject.serialize();
         } catch (JOSEException e) {
             log.error("Cannot create token", e);
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Override
+    public String generateRefreshToken(User user, String accessTokenId) {
+        JWSHeader header = new JWSHeader(JWSAlgorithm.HS512);
+
+        JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder()
+                .subject(user.getUserName())
+                .issuer("identityService.com")
+                .issueTime(new Date())
+                .expirationTime(new Date(
+                        Instant.now().plus(REFRESH_TOKEN_DURATION, ChronoUnit.SECONDS).toEpochMilli()))
+                .jwtID(UUID.randomUUID().toString())
+                .claim("type", "refresh")
+                .claim("accessTokenId", accessTokenId)
+                .build();
+
+        Payload payload = new Payload(jwtClaimsSet.toJSONObject());
+        JWSObject jwsObject = new JWSObject(header, payload);
+
+        try {
+            jwsObject.sign(new MACSigner(SIGNER_KEY.getBytes()));
+            return jwsObject.serialize();
+        } catch (JOSEException e) {
+            log.error("Cannot create refresh token", e);
             throw new RuntimeException(e);
         }
     }
@@ -184,14 +218,11 @@ public class AuthenticationService implements IAuthenticationService {
     @Override
     public LogoutResponse logout(LogoutRequest request) {
         try {
-            var signToken = verifyToken(request.getToken(),true);
+            var signToken = verifyToken(request.getToken(), false);
             String jit = signToken.getJWTClaimsSet().getJWTID();
             Date expiredTime = signToken.getJWTClaimsSet().getExpirationTime();
 
-            InvalidatedToken invalidatedToken =
-                    InvalidatedToken.builder().id(jit).expiredTime(expiredTime).build();
-
-            invalidatedTokenRepository.save(invalidatedToken);
+            blacklistedTokenService.blacklist(jit, expiredTime);
         } catch (ParseException | JOSEException e) {
             throw new RuntimeException(e);
         }
@@ -200,24 +231,44 @@ public class AuthenticationService implements IAuthenticationService {
 
     @Override
     public AuthenticationResponse refreshToken(RefreshRequest refreshRequest) throws ParseException, JOSEException {
-        var signedJWT = verifyToken(refreshRequest.getToken(),true);
+        // Verify and invalidate the old refresh token
+        var signedRefreshJWT = verifyToken(refreshRequest.getRefreshToken(), true);
 
-        var jit = signedJWT.getJWTClaimsSet().getJWTID();
-        var expiryTime = signedJWT.getJWTClaimsSet().getExpirationTime();
+        var refreshJit = signedRefreshJWT.getJWTClaimsSet().getJWTID();
+        var refreshExpiryTime = signedRefreshJWT.getJWTClaimsSet().getExpirationTime();
 
-        InvalidatedToken invalidatedToken =
-                InvalidatedToken.builder().id(jit).expiredTime(expiryTime).build();
+        blacklistedTokenService.blacklist(refreshJit, refreshExpiryTime);
 
-        invalidatedTokenRepository.save(invalidatedToken);
+        // Invalidate the old access token via the embedded accessTokenId claim
+        var accessTokenId = (String) signedRefreshJWT.getJWTClaimsSet().getClaim("accessTokenId");
+        if (accessTokenId != null) {
+            blacklistedTokenService.blacklist(accessTokenId, refreshExpiryTime);
+        }
 
-        var username = signedJWT.getJWTClaimsSet().getSubject();
+        // Issue new token pair
+        var username = signedRefreshJWT.getJWTClaimsSet().getSubject();
 
         var user =
                 userRepository.findByUserName(username).
                         orElseThrow(() -> new AppException(ErrorCode.UNAUTHENTICATED));
         var token = generateToken(user);
+        var newAccessTokenId = extractJti(token);
+        var newRefreshToken = generateRefreshToken(user, newAccessTokenId);
 
-        return AuthenticationResponse.builder().token(token).authenticated(true).message("Refresh token is succesfully").build();
+        return AuthenticationResponse.builder()
+                .token(token)
+                .refreshToken(newRefreshToken)
+                .authenticated(true)
+                .message("Refresh token is successfully")
+                .build();
+    }
+
+    private String extractJti(String token) {
+        try {
+            return SignedJWT.parse(token).getJWTClaimsSet().getJWTID();
+        } catch (ParseException e) {
+            throw new RuntimeException("Failed to extract JTI from token", e);
+        }
     }
 
     private SignedJWT verifyToken(String token, boolean isRefresh) throws JOSEException, ParseException {
@@ -227,23 +278,23 @@ public class AuthenticationService implements IAuthenticationService {
 
         String userName = signedJWT.getJWTClaimsSet().getSubject();
 
-        Date expiryTime =(isRefresh)
-                ? new Date(signedJWT
-                .getJWTClaimsSet()
-                .getIssueTime()
-                .toInstant()
-                .plus(REFRESHABLE_DURATION, ChronoUnit.SECONDS)
-                .toEpochMilli())
-                : signedJWT.getJWTClaimsSet().getExpirationTime();
+        if (isRefresh) {
+            String tokenType = (String) signedJWT.getJWTClaimsSet().getClaim("type");
+            if (!"refresh".equals(tokenType)) {
+                throw new AppException(ErrorCode.TOKEN_INVALID);
+            }
+        }
 
-        if(userRepository.findByUserName(userName).isEmpty()){
+        Date expiryTime = signedJWT.getJWTClaimsSet().getExpirationTime();
+
+        if (userRepository.findByUserName(userName).isEmpty()) {
             throw new AppException(ErrorCode.USER_NOT_EXISTED);
         }
         var verified = signedJWT.verify(verifier);
 
         if (!(verified && expiryTime.after(new Date()))) throw new AppException(ErrorCode.UNAUTHENTICATED);
 
-        if (invalidatedTokenRepository.existsById(signedJWT.getJWTClaimsSet().getJWTID()))
+        if (blacklistedTokenService.isBlacklisted(signedJWT.getJWTClaimsSet().getJWTID()))
             throw new AppException(ErrorCode.UNAUTHENTICATED);
         return signedJWT;
     }

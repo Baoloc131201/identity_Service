@@ -16,6 +16,31 @@ jobs:
     name: Build and Test
     runs-on: ubuntu-latest
 
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Your_strong_Pass123"
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Your_strong_Pass123 -C -Q 'SELECT 1' -b"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+          --health-start-period 30s
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -38,8 +63,21 @@ jobs:
       - name: Build with Maven
         run: mvn clean compile -B
 
+      - name: Create test database
+        run: |
+          docker run --rm --network host mcr.microsoft.com/mssql-tools:latest \
+            /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "Your_strong_Pass123" \
+            -Q "IF DB_ID('identity_Service') IS NULL CREATE DATABASE [identity_Service];"
+
       - name: Run tests
         run: mvn test -B
+        env:
+          SPRING_DATASOURCE_URL: "jdbc:sqlserver://localhost:1433;databaseName=identity_Service;encrypt=true;trustServerCertificate=true;"
+          SPRING_DATASOURCE_USERNAME: "sa"
+          SPRING_DATASOURCE_PASSWORD: "Your_strong_Pass123"
+          SPRING_DATA_REDIS_HOST: "localhost"
+          SPRING_DATA_REDIS_PORT: "6379"
+          SPRING_DATA_REDIS_PASSWORD: ""
 
       - name: Package JAR
         run: mvn package -DskipTests -B

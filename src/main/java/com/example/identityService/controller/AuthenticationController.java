@@ -41,6 +41,7 @@ public class AuthenticationController {
                 .result(AuthenticationResponse.builder()
                         .authenticated(result.isAuthenticated())
                         .token(result.getToken())
+                        .refreshToken(result.getRefreshToken())
                         .message(message)
                         .build())
                 .build();
